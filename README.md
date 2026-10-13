@@ -1,12 +1,23 @@
 # Autodesk Fusion 360 on Linux
 
 Run Fusion 360 through GE-Proton/Wine with working sign-in, file associations,
-MIME icons, and z-order fixes.  Tested daily on KDE Plasma 6 (Wayland).
+MIME icons, and z-order fixes.
+
+This fork builds on [stonegray/fusion360-linux](https://github.com/stonegray/fusion360-linux)
+and includes fixes verified on Fedora 44 with KDE Plasma 6 (Wayland),
+GE-Proton11-3, and AMD integrated graphics. Installation, Autodesk browser
+sign-in, and interactive use were verified; other distributions and hardware
+have not been retested with these changes.
+
+The fixes cover Fedora dependencies, prefix initialization, installed diagnostics,
+GPU selection, ICU libraries, the system default browser, KDE callback routing,
+helper cleanup, and DXVK configuration. Existing installations can be updated
+with `./install.sh --repair` after closing Fusion.
 
 ## Quick Start
 
 ```bash
-git clone https://github.com/stonegray/fusion360-linux.git
+git clone https://github.com/ThibaudP/fusion360-linux.git
 cd fusion360-linux
 ./install.sh
 ```
@@ -27,7 +38,7 @@ Fusion appears in your application launcher as a native app.
 | **Auto-detect install completion** | The installer watches Fusion's streamer log for "Configure app complete" and steps 10 → 11 automatically.  No manual "click next" intervention. |
 | **WebView2 file dialog fix** | Bypasses seccomp (`PROTON_NO_SECCOMP=1`) to prevent SIGSYS on WebView2's Mojo named platform channel pipe — no custom Wine build required |
 | **msedgewebview2.exe Windows version override** | Wine AppDefaults set `msedgewebview2.exe` to report as Windows 8 (not 7) to match WebView2 runtime expectations for Mojo IPC |
-| **Reliable browser bridge** | 4-tier fallback: configured Chrome → `kde-open6`/`kde-open5` → `xdg-open` → known browsers.  Works with Snap Firefox on Ubuntu. |
+| **System default browser** | Every sign-in link uses the current desktop default browser, including changes made while Fusion is running. |
 | **Config UI** | Python Tkinter GUI (`launcher-config-user-interface.py`) for toggling overlay killer, toolwindow fixer, WebView2 GPU, async shaders — no config file editing required |
 | **DPI detection** | Auto-detects display scale (KDE → GNOME → xrdb → default), writes Wine DPI registry before Fusion installer runs |
 | **Cloud sign-in** | dotnet48 + winhttp winetricks, DLL overrides for telemetry suppression, callback protocol handlers |
@@ -49,11 +60,8 @@ handles it:
 Fusion 360 / Wine
   ↓ sets BROWSER → fusion-browser.sh → URL file written to /tmp
 fusion-browser-listener.sh  (background daemon)
-  ↓ attempts in order:
-  1. CHROME (from config) —— fastest path
-  2. kde-open6 / kde-open5 (KDE native, most reliable)
-  3. xdg-open (last resort on KDE, broken under Wayland; universal elsewhere)
-  4. google-chrome / chromium / firefox (direct binaries)
+  ↓ queries the current system default browser for each URL
+  ↓ launches its desktop entry via gio / gtk-launch (xdg-open fallback)
 Browser opens Autodesk sign-in page
   ↓ user logs in, browser redirects to fusion360-callback-handler.desktop
 fusion-callback-handler.sh → callback URL → /tmp
@@ -141,13 +149,11 @@ startup), a helper spawned by the assistant's script-execution path (MCP), or
 the embedded WebView2 renderer (later hang → native crash in the Neutron
 core).  Fix, in three parts:
 
-1. **Install the real ICU 77 DLLs into the prefix** (done once, or re-run
-   after a prefix reset):
-   ```bash
-   P="$HOME/.fusion360-proton2/pfx/drive_c/users/steamuser/AppData/Local/Autodesk/webdeploy/production"/*/
-   cp "$P/icuuc.dll" ~/.fusion360-proton2/pfx/drive_c/windows/system32/icuuc.dll
-   cp "$P/third_party_icu_icui18n.dll" ~/.fusion360-proton2/pfx/drive_c/windows/system32/icuin.dll
-   ```
+1. **Install the real ICU 77 DLLs into the prefix** — the launcher copies
+   `icuuc.dll` and `third_party_icu_icui18n.dll` from the Fusion installation
+   into the prefix's `system32` directory, preserving the original DLLs as
+   `.fusion360-backup` files. This runs automatically after a prefix reset
+   or Fusion update when `FUSION_FIX_ICU77=1`.
 2. **Force native-first resolution via environment** — the launcher and the
    browser listener export `WINEDLLOVERRIDES="...icuuc,icuin,icudt=n,b"`
    (flag `FUSION_FIX_ICU77`, enabled by default; set `FUSION_FIX_ICU77=0`
@@ -212,11 +218,14 @@ Key details:
 |---------|-------------|
 | `./install.sh` | Full install (all 12 steps) |
 | `./install.sh --deps-only` | System packages only |
+| `./install.sh --repair` | Update installed runtime scripts without downloading Fusion again; close Fusion first |
+| `./install.sh --repair --launch` | Update the installed runtime, then launch Fusion |
+| `./install.sh --bridge-only` | Repair protocol handlers and restart the sign-in relay while Fusion stays open |
 | `./install.sh --ge-proton-only` | Download + extract GE-Proton only |
 | `./install.sh --prefix-only` | Init prefix + winetricks |
 | `./install.sh --run-installer` | Launch Fusion installer only |
 | `./install.sh --installer-path /path/to/exe` | Launch installer with local EXE |
-| `./install.sh --kill` | Kill all Fusion/Wine/Proton processes |
+| `./install.sh --kill` | Stop Fusion and its helpers in the Fusion prefix |
 | `./install.sh --uninstall` | Interactive selective uninstall |
 | `./doctor.sh` | Full diagnostic |
 | `./doctor.sh --quick` | Summary check |
@@ -264,6 +273,19 @@ Key details:
     ├── troubleshooting.md
     └── compatibility.md
 ```
+
+## Regression Tests
+
+Run the installer and runtime regression suite without launching Fusion:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+The tests cover prefix setup, configuration generation, installed diagnostics,
+GPU selection, helper cleanup, browser selection, callback routing, and DXVK
+configuration. Live sign-in and graphics performance still require testing
+with an actual Fusion installation.
 
 ## Supported Distros
 

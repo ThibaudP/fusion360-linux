@@ -6,6 +6,55 @@
 #
 # Safe under set -e.
 
+# Desktop IDs include the path below applications/, with slashes as hyphens.
+desktop_file_id() {
+  local file="$1" dir relative
+  local -a data_dirs
+  IFS=: read -r -a data_dirs <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" "${data_dirs[@]}"; do
+    if [[ "$file" == "$dir/applications/"* ]]; then
+      relative="${file#"$dir/applications/"}"
+      printf '%s\n' "${relative//\//-}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Check both resolvers: browsers and desktop openers do not all use GIO.
+# A disagreement must fail diagnostics instead of hiding a broken association.
+default_protocol_handler() {
+  local scheme="$1" first_line gio_handler="" xdg_handler=""
+  if command -v xdg-mime >/dev/null 2>&1; then
+    xdg_handler="$(xdg-mime query default "x-scheme-handler/$scheme" 2>/dev/null || true)"
+  fi
+  if command -v gio >/dev/null 2>&1; then
+    first_line="$(LC_ALL=C gio mime "x-scheme-handler/$scheme" 2>/dev/null | head -n 1)"
+    case "$first_line" in
+      'Default application for '*': '*) gio_handler="${first_line##*: }" ;;
+    esac
+    if command -v xdg-mime >/dev/null 2>&1 && [[ "$xdg_handler" != "$gio_handler" ]]; then
+      return 1
+    fi
+  fi
+  printf '%s\n' "${gio_handler:-$xdg_handler}"
+}
+
+# Resolve desktop files without assuming a particular browser or Exec format.
+find_browser_desktop_file() {
+  local desktop="$1" dir
+  local -a data_dirs
+  [[ "$desktop" == *.desktop && "$desktop" != */* ]] || return 1
+  IFS=: read -r -a data_dirs <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+  for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" "${data_dirs[@]}"; do
+    if [[ -f "$dir/applications/$desktop" ]]; then
+      printf '%s\n' "$dir/applications/$desktop"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # install_desktop_entry <file> <name> <exec> <icon> <mime_types>
 #   Write a visible .desktop file at <file>.  Creates parent directories.
 #   Fields: Name, Exec, Icon, Type=Application, MimeType.

@@ -13,7 +13,7 @@ fi
 
 declare -a CONFIG_KEYS=(
   PROTON STEAM_COMPAT_DATA_PATH STEAM_COMPAT_CLIENT_INSTALL_PATH
-  FUSION_ROOT BROWSER BROWSER_LISTENER CALLBACK_HANDLER CHROME
+  FUSION_ROOT BROWSER BROWSER_LISTENER CALLBACK_HANDLER
   FUSION_OVERLAY_KILLER FUSION_WINE_RESTART_SCRIPT
   FUSION_TOOLWINDOW_FIXER
   FUSION_WINE_DPI FUSION_WINE_SCALE_PERCENT FUSION_WINE_DPI_FALLBACK
@@ -30,17 +30,26 @@ declare -a CONFIG_VALS=(
   "$fusion_root" "$F360_DATA_DIR/runtime-scripts/fusion-browser.sh"
   "$F360_DATA_DIR/runtime-scripts/fusion-browser-listener.sh"
   "$F360_DATA_DIR/runtime-scripts/fusion-callback-handler.sh"
-  "${BROWSER:-/usr/bin/firefox}"
   "$F360_DATA_DIR/runtime-scripts/fusion-gray-overlay-event-killer.sh"
   "$F360_DATA_DIR/runtime-scripts/kill-wine-proton-fusion-nuclear.sh"
   "$PFX_DIR/pfx/drive_c/fusion-toolwindow-fixer.exe"
   "auto" "auto" "144" "150"
-  "0" "0" "1" "1" "1" "1" "0" "1" "1" "1" "1" "1" "1" "25"
+  "0" "0" "1" "1" "1" "1" "0"
+  "${FUSION_USE_INTEL_VK_ICD:-0}" "1" "1" "1" "1" "25"
 )
 
+if (( ${#CONFIG_KEYS[@]} != ${#CONFIG_VALS[@]} )); then
+  log_fail " Config keys and defaults do not match."
+  return 1
+fi
 
 if [[ -f "$CONFIG_FILE" ]]; then
   local wrote=0
+  if grep -q '^CHROME=' "$CONFIG_FILE"; then
+    sed -i '/^CHROME=/d' "$CONFIG_FILE"
+    log_info "  removed obsolete browser setting (using system default)"
+    wrote=1
+  fi
   for ((i = 0; i < ${#CONFIG_KEYS[@]}; i++)); do
     if ! grep -q "^${CONFIG_KEYS[$i]}=" "$CONFIG_FILE" 2>/dev/null; then
       printf '%s=%s\n' "${CONFIG_KEYS[$i]}" "$(config_quote "${CONFIG_VALS[$i]}")" >> "$CONFIG_FILE"

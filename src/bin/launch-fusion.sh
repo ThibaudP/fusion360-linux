@@ -35,13 +35,6 @@ FUSION_ROOT="${FUSION_ROOT:-$STEAM_COMPAT_DATA_PATH/pfx/drive_c/users/steamuser/
 BROWSER="${BROWSER:-$RUNTIME_DIR/fusion-browser.sh}"
 BROWSER_LISTENER="${BROWSER_LISTENER:-$RUNTIME_DIR/fusion-browser-listener.sh}"
 CALLBACK_HANDLER="${CALLBACK_HANDLER:-$RUNTIME_DIR/fusion-callback-handler.sh}"
-# Auto-detect browser: google-chrome > chromium-browser > chromium > firefox
-_detected_chrome=""
-for _c in /usr/bin/google-chrome /usr/bin/chromium-browser /usr/bin/chromium /usr/sbin/firefox; do
-  [[ -x "$_c" ]] && { _detected_chrome="$_c"; break; }
-done
-CHROME="${CHROME:-$_detected_chrome}"
-unset _detected_chrome _c
 FUSION_OVERLAY_KILLER="${FUSION_OVERLAY_KILLER:-$RUNTIME_DIR/fusion-gray-overlay-event-killer.sh}"
 FUSION_TOOLWINDOW_FIXER="${FUSION_TOOLWINDOW_FIXER:-${STEAM_COMPAT_DATA_PATH:-$HOME/.fusion360-proton2}/pfx/drive_c/fusion-toolwindow-fixer.exe}"
 FUSION_WINE_RESTART_SCRIPT="${FUSION_WINE_RESTART_SCRIPT:-$RUNTIME_DIR/kill-wine-proton-fusion-nuclear.sh}"
@@ -62,7 +55,7 @@ FUSION_STAGING_WRITECOPY="${FUSION_STAGING_WRITECOPY:-0}"
 FUSION_HEAP_DELAY_FREE="${FUSION_HEAP_DELAY_FREE:-0}"
 FUSION_WEBVIEW_NO_SANDBOX="${FUSION_WEBVIEW_NO_SANDBOX:-1}"
 FUSION_WEBVIEW_DISABLE_GPU="${FUSION_WEBVIEW_DISABLE_GPU:-0}"
-FUSION_USE_INTEL_VK_ICD="${FUSION_USE_INTEL_VK_ICD:-1}"
+FUSION_USE_INTEL_VK_ICD="${FUSION_USE_INTEL_VK_ICD:-0}"
 FUSION_ENABLE_OVERLAY_KILLER="${FUSION_ENABLE_OVERLAY_KILLER:-1}"
 FUSION_ENABLE_TOOLWINDOW_FIXER="${FUSION_ENABLE_TOOLWINDOW_FIXER:-1}"
 FUSION_OVERLAY_SIZE_TOLERANCE_PERCENT="${FUSION_OVERLAY_SIZE_TOLERANCE_PERCENT:-25}"
@@ -91,7 +84,6 @@ missing_selection=0
 [[ -x "$BROWSER" ]] || missing_selection=1
 [[ -x "$BROWSER_LISTENER" ]] || missing_selection=1
 [[ -x "$CALLBACK_HANDLER" ]] || missing_selection=1
-[[ -x "$CHROME" ]] || missing_selection=1
 [[ -d "$FUSION_ROOT" ]] || missing_selection=1
 if is_enabled "$FUSION_ENABLE_OVERLAY_KILLER"; then
   [[ -x "$FUSION_OVERLAY_KILLER" ]] || missing_selection=1
@@ -113,7 +105,6 @@ apply_launch_environment
 [[ -x "$BROWSER" ]] || fail "Browser bridge was not found or is not executable: $BROWSER"
 [[ -x "$BROWSER_LISTENER" ]] || fail "Browser listener was not found or is not executable: $BROWSER_LISTENER"
 [[ -x "$CALLBACK_HANDLER" ]] || fail "Callback handler was not found or is not executable: $CALLBACK_HANDLER"
-[[ -x "$CHROME" ]] || fail "Chrome was not found or is not executable: $CHROME. Run $0 --configure to select it."
 [[ -d "$FUSION_ROOT" ]] || fail "Fusion production directory was not found: $FUSION_ROOT. Run $0 --configure to select it."
 
 FUSION_EXE="$(find "$FUSION_ROOT" -maxdepth 2 -name Fusion360.exe -print | sort | tail -n 1)"
@@ -147,6 +138,7 @@ apply_fusion_wine_dpi
 apply_fusion_wine_dark_mode
 install_callback_protocol_handlers
 register_wine_browser_bridge
+install_fusion_icu_dlls
 register_wine_dll_overrides
 start_browser_listener
 start_overlay_killer
@@ -164,7 +156,7 @@ while true; do
   sleep 30
   daemon_health_check || true
 done &>/dev/null &
-disown 2>/dev/null || true
+HEALTH_MONITOR_PID=$!
 
 # ── Check if Fusion is already running ──────────────────────────
 if pgrep -u "$(id -u)" -f Fusion360.exe &>/dev/null; then
@@ -172,11 +164,18 @@ if pgrep -u "$(id -u)" -f Fusion360.exe &>/dev/null; then
   exit 0
 fi
 if (( ${#FUSION_ARGS[@]} > 0 )); then
-  "$PROTON" run "$FUSION_EXE" "${FUSION_ARGS[@]}"
+  if "$PROTON" run "$FUSION_EXE" "${FUSION_ARGS[@]}"; then
+    fusion_status=0
+  else
+    fusion_status=$?
+  fi
 else
-  "$PROTON" run "$FUSION_EXE" "$@"
+  if "$PROTON" run "$FUSION_EXE" "$@"; then
+    fusion_status=0
+  else
+    fusion_status=$?
+  fi
 fi
-fusion_status=$?
 
 if [[ $fusion_status -ne 0 ]]; then
   # Check if Fusion exited because another instance is running

@@ -33,7 +33,11 @@ check "Fusion360.exe found"     test -n "$(find "$PFX_DIR" -name Fusion360.exe -
 check "WebView2 installed"      test -d "$PFX_DIR/pfx/drive_c/Program Files (x86)/Microsoft/EdgeWebView"
 check "Config file exists"      test -f "$CONFIG_FILE"
 check "GE-Proton available"     test -n "$(find_proton "$COMPAT_DIR")"
-check "Callback handler"        test -f "$HOME/.local/share/applications/fusion360-linux/fusion360-callback-handler.desktop"
+check "Callback handler"        test -f "$FUSION_CALLBACK_DESKTOP"
+expected_handler="$(desktop_file_id "$FUSION_CALLBACK_DESKTOP")"
+for scheme in adsk adskidmgr; do
+  check "$scheme callback registered" test "$(default_protocol_handler "$scheme" || true)" = "$expected_handler"
+done
 
 if (( all_ok )); then
   echo "All checks passed."

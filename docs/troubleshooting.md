@@ -22,15 +22,17 @@ STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.local/share/Steam" \
 
 **Root cause:** KDE Plasma's `kde-open` falls back to `kioexec` which downloads the URL content as a local file rather than opening the actual URL.
 
-**Fix:** Our patched `fusion-browser-listener.sh` launches Firefox directly instead of using `xdg-open` for the browser URL. If you see this issue, make sure you have the patched listener from this repository.
+**Fix:** The listener reads the system default browser for every request and launches its desktop entry through GIO. Run `./install.sh --bridge-only` to update the bridge.
 
 ---
 
-## Sign-in freezes, then nothing happens
+## Sign-in waits and KDE asks which application should open the callback
 
-**Root cause:** A verbose logging edit in a prior version of `fusion-callback-handler.sh` broke the callback request write logic — the handler was logging but never wrote the request file.
+The browser must return an `adsk:` or `adskidmgr:` link to the Linux callback handler. An older installer placed its desktop entry in a subdirectory and quoted its executable. Some versions of `xdg-utils` fail to resolve that combination and fall back to an unrelated handler, even when GIO reports the correct association.
 
-**Fix:** Use the patched `fusion-callback-handler.sh` from this repository. The request write logic is restored.
+Run `./install.sh --bridge-only`. The updated installer creates `fusion360-callback-handler.desktop` directly in the user applications directory, registers both schemes, refreshes the desktop cache, and checks that GIO and `xdg-mime` agree. It removes its obsolete subdirectory entry and preserves unrelated applications.
+
+Cancel any application chooser already open, then start a fresh login and use the browser's “Open Fusion” link. A successful association only verifies routing: if Autodesk still waits after the callback arrives, inspect the callback delivery and Identity Services logs.
 
 ---
 
@@ -90,11 +92,11 @@ STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.local/share/Steam" \
 
 ---
 
-## Launcher says "Chrome was not found or is not executable"
+## Sign-in opens the wrong browser
 
-**Root cause:** The default `CHROME` path was hardcoded to `/usr/bin/google-chrome` which doesn't exist on Ubuntu or systems that use `chromium-browser` or Firefox.
+Older installs saved a browser executable in a `CHROME` setting. The current bridge queries the desktop's default browser for every link, so changing your system default takes effect immediately.
 
-**Fix:** Our patched `launch-fusion.sh` auto-detects the browser in order: `google-chrome > chromium-browser > chromium > firefox`.
+Close Fusion and run `./install.sh --repair` to update an older installation and remove the obsolete setting.
 
 ---
 
@@ -188,3 +190,15 @@ The unhandled script error can also destabilize the MCP/scripting thread
 (crash stack `nsmcp10`/`nafusion10`/`v8`) — see the ICU 77 entry above; keep
 `FUSION_FIX_ICU77=1` so the script-execution helpers don't abort on top of
 the API error.
+
+---
+
+## Intermittent stutter while orbiting or zooming
+
+Check Help > Support and Diagnostics > Graphics Diagnostic to confirm that Fusion uses the hardware GPU. Try Fusion's Performance graphics preset to reduce viewport effects.
+
+Older launchers used comma-separated `DXVK_CONFIG` options and `1` for a boolean. DXVK expects semicolon-separated options and named boolean values, so those settings were not applied correctly. The updated launcher fixes both and removes the unsupported `dxgi.numBackBuffers` option. Close Fusion and run `./install.sh --repair` to update; the graphics environment takes effect on the next launch.
+
+Shader compilation can also cause intermittent stutter, especially when new shaders are first used. For a diagnostic launch, `DXVK_HUD=compiler,frametimes launch-fusion` displays compiler activity and frame timing. This distinguishes compilation from persistent rendering load; it does not guarantee that all stutter disappears after warm-up.
+
+See the [DXVK configuration and shader compilation documentation](https://github.com/doitsujin/dxvk#configuration) and [Autodesk's performance guidance](https://www.autodesk.com/support/technical/article/caas/sfdcarticles/sfdcarticles/How-to-optimize-settings-in-Fusion-360-for-performance.html).

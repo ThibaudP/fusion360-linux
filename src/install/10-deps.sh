@@ -7,6 +7,9 @@ if [[ -z "${PKGS:-}" ]]; then
 fi
 
 set -f
+if [[ -n "${SUDO_ASKPASS:-}" && "$INSTALL_CMD" == sudo\ * ]]; then
+  INSTALL_CMD="sudo -A ${INSTALL_CMD#sudo }"
+fi
 if ! $INSTALL_CMD $PKGS 2>&1; then
   set +f
   log_info " Package install failed. Check sudo access and try again."

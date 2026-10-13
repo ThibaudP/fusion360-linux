@@ -31,7 +31,6 @@ configure_with_file_browsers() {
   BROWSER="$BROWSER" \
   BROWSER_LISTENER="$BROWSER_LISTENER" \
   CALLBACK_HANDLER="$CALLBACK_HANDLER" \
-  CHROME="$CHROME" \
   FUSION_OVERLAY_KILLER="$FUSION_OVERLAY_KILLER" \
   FUSION_WINE_RESTART_SCRIPT="$FUSION_WINE_RESTART_SCRIPT" \
   FUSION_WINE_DPI="$FUSION_WINE_DPI" \
@@ -66,7 +65,7 @@ Fusion 360 launch selections:
   Browser bridge script: $BROWSER
   Browser listener script: $BROWSER_LISTENER
   Callback handler script: $CALLBACK_HANDLER
-  Chrome executable: $CHROME
+  Sign-in browser: current system default
   Wine scale percent: $FUSION_WINE_SCALE_PERCENT
   Wine scale fallback percent: $FUSION_WINE_SCALE_FALLBACK_PERCENT
   Wine DPI legacy value: $FUSION_WINE_DPI
@@ -75,6 +74,17 @@ Fusion 360 launch selections:
   Grey overlay killer enabled: $FUSION_ENABLE_OVERLAY_KILLER
   Wine restart script: $FUSION_WINE_RESTART_SCRIPT
 EOF_SUMMARY
+}
+
+# Driver files can be installed even when their GPU is absent (e.g. Fedora).
+has_intel_gpu() {
+  local vendor_file vendor
+  for vendor_file in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -r "$vendor_file" ]] || continue
+    read -r vendor < "$vendor_file" || continue
+    [[ "$vendor" == "0x8086" ]] && return 0
+  done
+  return 1
 }
 
 apply_launch_environment() {
@@ -139,12 +149,14 @@ apply_launch_environment() {
     unset WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
   fi
 
-  # DXVK tuning for UI rendering — reduces swapchain latency and
-  # sets optimal shader compiler threads (half of logical cores)
+  # DXVK_CONFIG uses semicolons between options and named boolean values.
+  # Leave presentation buffering to DXVK; numBackBuffers is not supported.
+  # Limit compilation to half the logical cores, with at least one worker.
+  local compiler_threads=$(( $(nproc 2>/dev/null || echo 4) / 2 ))
+  (( compiler_threads >= 1 )) || compiler_threads=1
   local dxvk_cfg="dxgi.syncInterval=0"
-  dxvk_cfg="${dxvk_cfg},dxvk.tearFree=1"
-  dxvk_cfg="${dxvk_cfg},dxgi.numBackBuffers=3"
-  dxvk_cfg="${dxvk_cfg},dxvk.numCompilerThreads=$(( $(nproc 2>/dev/null || echo 4) / 2 ))"
+  dxvk_cfg="${dxvk_cfg};dxvk.tearFree=True"
+  dxvk_cfg="${dxvk_cfg};dxvk.numCompilerThreads=$compiler_threads"
   export DXVK_CONFIG="$dxvk_cfg"
 
 
@@ -155,13 +167,13 @@ apply_launch_environment() {
     dll_overrides=""
   fi
   if is_enabled "${FUSION_FIX_WINHTTP_PROXY:-1}"; then
-    dll_overrides="${dll_overrides:+$dll_overrides,}winhttp=b"
+    dll_overrides="${dll_overrides:+$dll_overrides;}winhttp=b"
   fi
   # ICU 77: Fusion bundles a real icuuc.dll/icuin.dll (ICU 77, needed by the
   # embedded webview/node.exe); Wine's 32KB stub aborts on icu_77 symbols.
   # Prefer the native copies installed in the prefix system32.
   if is_enabled "${FUSION_FIX_ICU77:-1}"; then
-    dll_overrides="${dll_overrides:+$dll_overrides,}icuuc,icuin,icudt=n,b"
+    dll_overrides="${dll_overrides:+$dll_overrides;}icuuc,icuin,icudt=n,b"
   fi
   if [[ -n "$dll_overrides" ]]; then
     export WINEDLLOVERRIDES="$dll_overrides"
@@ -169,7 +181,9 @@ apply_launch_environment() {
     unset WINEDLLOVERRIDES
   fi
 
-  if is_enabled "$FUSION_USE_INTEL_VK_ICD"; then
+  if is_enabled "$FUSION_USE_INTEL_VK_ICD" && ! has_intel_gpu; then
+    echo "launch-fusion.sh warning: ignoring Intel Vulkan override because no Intel GPU is present." >&2
+  elif is_enabled "$FUSION_USE_INTEL_VK_ICD"; then
     # Ubuntu/KDE Neon: intel_icd.json (64-bit). Fedora: intel_icd.x86_64.json + .i686.json
     if [[ -f /usr/share/vulkan/icd.d/intel_icd.x86_64.json && -f /usr/share/vulkan/icd.d/intel_icd.i686.json ]]; then
       export VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/intel_icd.x86_64.json:/usr/share/vulkan/icd.d/intel_icd.i686.json"
@@ -183,7 +197,6 @@ apply_launch_environment() {
   export BROWSER
   export BROWSER_LISTENER
   export CALLBACK_HANDLER
-  export CHROME
   export FUSION_WINE_DPI
   export FUSION_WINE_SCALE_PERCENT
   export FUSION_WINE_DPI_FALLBACK

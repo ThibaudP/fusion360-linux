@@ -14,7 +14,7 @@ if [[ -f "$CONFIG_FILE" ]]; then
   fi
 
   info "Checking config paths..."
-  for var_name in PROTON STEAM_COMPAT_DATA_PATH FUSION_ROOT BROWSER CHROME; do
+  for var_name in PROTON STEAM_COMPAT_DATA_PATH FUSION_ROOT BROWSER; do
     val=$(eval "printf '%s' \"\${$var_name:-}\"" 2>/dev/null)
     if [[ -z "$val" ]]; then
       warn "$var_name is not set in config"
@@ -41,10 +41,10 @@ else
 fi
 
 app_dir="$HOME/.local/share/applications/fusion360-linux"
-if [[ -f "$app_dir/fusion360-callback-handler.desktop" ]]; then
+if [[ -f "$FUSION_CALLBACK_DESKTOP" ]]; then
   pass "Callback handler desktop entry installed"
   if command -v desktop-file-validate &>/dev/null; then
-    desktop-file-validate "$app_dir/fusion360-callback-handler.desktop" 2>/dev/null && \
+    desktop-file-validate "$FUSION_CALLBACK_DESKTOP" 2>/dev/null && \
       pass "Callback desktop entry validates" || \
       warn "Callback desktop entry has validation issues"
   fi
@@ -64,8 +64,9 @@ else
 fi
 
 for scheme in adsk adskidmgr; do
-  handler=$(xdg-mime query default "x-scheme-handler/$scheme" 2>/dev/null || true)
-  if echo "$handler" | grep -qi "fusion360-callback-handler"; then
+  handler=$(default_protocol_handler "$scheme" || true)
+  expected_handler="$(desktop_file_id "$FUSION_CALLBACK_DESKTOP")"
+  if [[ "$handler" == "$expected_handler" ]]; then
     pass "$scheme:// protocol → $handler"
   else
     fail "$scheme:// protocol not registered (current: ${handler:-none})"

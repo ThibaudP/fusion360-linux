@@ -8,8 +8,10 @@
 #   ./install.sh --deps-only                             # step 1 only
 #   ./install.sh --ge-proton-only                        # step 2 only
 #   ./install.sh --prefix-only                           # step 3 only
+#   ./install.sh --repair [--launch]                      # update an existing install
+#   ./install.sh --bridge-only                           # repair sign-in relay without closing Fusion
 #   ./install.sh --uninstall                            # interactive selective uninstall
-#   ./install.sh --kill                                  # kill all Fusion/Wine/Proton processes
+#   ./install.sh --kill                                  # stop Fusion and its helpers
 #   ./install.sh --installer-path /path/to/downloader.exe  # step 5 with local file
 
 set -euo pipefail 2>/dev/null || set -euo
@@ -24,42 +26,6 @@ fi
 LOCK_DIR="$(mktemp -d -t fusion360-install.XXXX)"
 _this_file="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$_this_file")" && pwd)"
-if [[ "${1:-}" == "--kill" ]]; then
-  echo "Killing all Fusion 360 / Wine / Proton processes..."
-  # Set prefix path for targeted kill
-  PFX_DIR="${PFX_DIR:-$HOME/.fusion360-proton2}"
-  # Kill wineserver for our prefix first (cleanest shutdown)
-  if [[ -f "$PFX_DIR/pfx/.wineserver.lock" ]]; then
-    ws_pid=$(head -1 "$PFX_DIR/pfx/.wineserver.lock" 2>/dev/null || true)
-    [[ -n "$ws_pid" ]] && kill -9 "$ws_pid" 2>/dev/null || true
-  fi
-  # Broad kill by process patterns
-  for pattern in fusion360 fusion Fusion360 FusionClientDownloader AdskIdentity adexmtsv \
-    fusion-browser fusion-gray-overlay fusion-toolwindow fusion-callback \
-    wineserver wine-preloader wine64 wine proton steam-runtime xalia streamer steam.exe node.exe; do
-    pkill -9 -u "$(id -u)" -f "$pattern" 2>/dev/null || true
-  done
-  # Nuclear: kill every process with /proc/*/exe matching wine/proton
-  for proc in /proc/[0-9]*/exe; do
-    exe=$(readlink "$proc" 2>/dev/null || true)
-    [[ -z "$exe" ]] && continue
-    if [[ "$exe" == *wine* ]] || [[ "$exe" == *proton* ]]; then
-      pid=${proc%/exe}; pid=${pid#/proc/}
-      kill -9 "$pid" 2>/dev/null || true
-    fi
-  done
-  sleep 1
-  # Verify
-  survivors=$(pgrep -u "$(id -u)" -f 'wine\|proton\|Fusion360\|fusion-' 2>/dev/null | wc -l)
-  if (( survivors > 0 )); then
-    echo "Warning: $survivors process(es) may still be running. Check with: ps aux | grep -i fusion"
-  else
-    echo "All Fusion/Wine/Proton processes killed."
-  fi
-  exit 0
-fi
-
-
 MODE="${1:-}"
 INSTALLER_PATH_OVERRIDE=""
 
@@ -80,11 +46,34 @@ run_step() {
 }
 
 case "$MODE" in
+  --bridge-only)
+    load_config "$F360_CONFIG_FILE"
+    run_step 25-install-to-location.sh
+    install_callback_protocol_handlers
+    restart_browser_listener
+    log_pass "Sign-in bridge updated; Fusion is still running."
+    exit 0
+    ;;
+  --kill)
+    run_step 27-stop-runtime.sh
+    log_pass "Fusion 360 and its runtime stopped."
+    exit 0
+    ;;
+  --repair)
+    run_step 27-stop-runtime.sh
+    run_step 25-install-to-location.sh
+    run_step 37-config.sh
+    log_pass "Installed runtime updated."
+    if [[ "${2:-}" == "--launch" ]]; then
+      exec "$F360_DATA_DIR/launch-fusion.sh"
+    fi
+    exit 0
+    ;;
   --deps-only)
     log_info " Detecting operating system..."
-    local distro; distro="$(detect_distro)"
+    distro="$(detect_distro)"
     INSTALL_CMD="sudo $(distro_install_cmd "$distro")"
-    local distro_file="$SCRIPT_DIR/src/install/distro/${distro}.txt"
+    distro_file="$SCRIPT_DIR/src/install/distro/${distro}.txt"
     if [[ ! -f "$distro_file" ]]; then distro_file="$SCRIPT_DIR/src/install/distro/generic.txt"; fi
     PKGS=$(tr '\n' ' ' < "$distro_file" 2>/dev/null | sed 's/ *$//')
     run_step 10-deps.sh
@@ -96,9 +85,9 @@ case "$MODE" in
     ;;
   --prefix-only)
     log_info " Detecting operating system..."
-    local distro; distro="$(detect_distro)"
+    distro="$(detect_distro)"
     INSTALL_CMD="sudo $(distro_install_cmd "$distro")"
-    local distro_file="$SCRIPT_DIR/src/install/distro/${distro}.txt"
+    distro_file="$SCRIPT_DIR/src/install/distro/${distro}.txt"
     if [[ ! -f "$distro_file" ]]; then distro_file="$SCRIPT_DIR/src/install/distro/generic.txt"; fi
     PKGS=$(tr '\n' ' ' < "$distro_file" 2>/dev/null | sed 's/ *$//')
     log_info " Distro: $distro -- using: $INSTALL_CMD"

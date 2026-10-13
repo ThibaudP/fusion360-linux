@@ -27,6 +27,12 @@ clear_bridge_temp_files() {
 # ── Main cleanup orchestrator ────────────────────────────────────────
 # Called on exit — kills tracked daemons, clears PID files and bridge temp files.
 cleanup() {
+  # Stop the monitor before stopping helpers, otherwise it can recreate them.
+  if [[ -n "${HEALTH_MONITOR_PID:-}" ]]; then
+    kill "$HEALTH_MONITOR_PID" 2>/dev/null || true
+    wait "$HEALTH_MONITOR_PID" 2>/dev/null || true
+    HEALTH_MONITOR_PID=""
+  fi
   # Kill daemons (if daemon module is loaded)
   if declare -F stop_all_daemons &>/dev/null; then
     stop_all_daemons

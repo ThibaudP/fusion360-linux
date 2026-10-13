@@ -93,7 +93,7 @@ _install_fusion_mime_icon
 
 # Register Fusion 360 as default for its native formats
 if command -v xdg-mime &>/dev/null; then
-  xdg-mime default autodesk-fusion360.desktop application/vnd.autodesk.fusion360 2>/dev/null || true
+  xdg-mime default "$(desktop_file_id "$F360_APPS_DIR/autodesk-fusion360.desktop")" application/vnd.autodesk.fusion360 2>/dev/null || true
   log_info " Fusion 360 set as default for .f3d/.f3z files."
   fi
 
@@ -110,11 +110,9 @@ if command -v xdg-mime &>/dev/null; then
 fi
 
 # Re-assert protocol handlers — Wine/Fusion installer may have registered its own
-if command -v xdg-mime &>/dev/null; then
-  xdg-mime default fusion360-callback-handler.desktop x-scheme-handler/adsk 2>/dev/null || true
-  xdg-mime default fusion360-callback-handler.desktop x-scheme-handler/adskidmgr 2>/dev/null || true
-  log_info " Protocol handlers (adsk://, adskidmgr://) re-registered."
-fi
+CALLBACK_HANDLER="${CALLBACK_HANDLER:-$F360_DATA_DIR/runtime-scripts/fusion-callback-handler.sh}"
+install_callback_protocol_handlers
+log_info " Protocol handlers (adsk://, adskidmgr://) re-registered."
 
 # Regenerate global desktop database to flush stale Wine entries
 if command -v update-desktop-database &>/dev/null; then

@@ -48,6 +48,7 @@ for g in "$HOME/.local/share/Steam/compatibilitytools.d"/GE-Proton*; do
 done
 add_comp "Config files" "$HOME/.config/fusion360-linux"
 add_comp "Callback handler desktop entry" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/applications/fusion360-callback-handler.desktop"
   "$HOME/.local/share/applications/fusion360-linux/fusion360-callback-handler.desktop"
 add_comp "Fusion 360 desktop entry" \
   "$HOME/.local/share/applications/fusion360-linux/autodesk-fusion360.desktop"

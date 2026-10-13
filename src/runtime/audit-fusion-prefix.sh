@@ -30,7 +30,7 @@ DRIVE_C="$PFX/drive_c"
   echo "DRIVE_C=$DRIVE_C"
   echo "FUSION_ROOT=$FUSION_ROOT"
   echo "BROWSER=$BROWSER"
-  echo "CHROME=$CHROME"
+  echo "Sign-in browser: current system default"
   echo
 
   echo "---- proton path/version-ish ----"

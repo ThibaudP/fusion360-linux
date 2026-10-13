@@ -14,18 +14,24 @@ else
   STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.local/share/Steam" \
   PROTON_NO_SECCOMP=1 \
   WINEDLLOVERRIDES="regedit.exe,msiexec.exe=" \
-  "$proton" run wineboot -u 2>/dev/null || true
+  "$proton" run wineboot -u || return 1
+  [[ -f "$PFX_DIR/pfx/user.reg" ]] || { log_fail " Proton did not create the prefix."; return 1; }
   log_info " Prefix initialized."
 fi
 
+local wine_bin
+wine_bin="$(proton_wine_bin "$proton")"
 if command -v winetricks &>/dev/null; then
   if [[ ! -f "$PFX_DIR/pfx/drive_c/windows/system32/vcruntime140.dll" ]]; then
     log_info " Installing VC++ runtimes (winetricks)..."
+    WINEPREFIX="$PFX_DIR/pfx" \
+    WINE="$wine_bin" \
+    WINESERVER="$(dirname "$wine_bin")/wineserver" \
     STEAM_COMPAT_DATA_PATH="$PFX_DIR" \
     STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.local/share/Steam" \
     PROTON_NO_SECCOMP=1 \
     WINEDLLOVERRIDES="regedit.exe,msiexec.exe=" \
-    winetricks -q vcrun2022 dotnet48 winhttp 2>/dev/null || log_info " Warning: some winetricks verbs failed (prefix may still work without cloud features)"
+    winetricks -q vcrun2022 dotnet48 winhttp || log_info " Warning: some winetricks verbs failed (prefix may still work without cloud features)"
   else
     log_info " VC++ runtimes already present."
   fi
@@ -35,8 +41,6 @@ fi
 log_info " Configuring Wine version and AppDefaults..."
 
 # Derive Wine binary from Proton path (proton run doesn't persist reg changes)
-local wine_bin
-wine_bin="$(proton_wine_bin "$proton")"
 if [[ ! -x "$wine_bin" ]]; then
   log_info " Warning: Wine binary not found at $wine_bin — skipping registry config."
 else
