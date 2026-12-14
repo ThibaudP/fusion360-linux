@@ -47,7 +47,9 @@ install_fusion_icu_dlls() {
       if [[ -f "$system32/$target_name" && ! -e "$system32/$target_name.fusion360-backup" ]]; then
         cp "$system32/$target_name" "$system32/$target_name.fusion360-backup"
       fi
-      cp "$FUSION_DIR/$source_name" "$system32/$target_name"
+      # Proton links system32 DLLs to its own read-only builtins; replace
+      # the link instead of writing through it.
+      cp --remove-destination "$FUSION_DIR/$source_name" "$system32/$target_name"
     fi
   done
 }
