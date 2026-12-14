@@ -121,6 +121,25 @@ cmp "$FUSION_DIR/third_party_icu_icui18n.dll" "$system32/icuin.dll"
 ''')
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_icu_libraries_replace_proton_symlinks(self):
+        result = self.run_bash('''
+FUSION_DIR="$1/fusion"; STEAM_COMPAT_DATA_PATH="$1/prefix"
+system32="$STEAM_COMPAT_DATA_PATH/pfx/drive_c/windows/system32"
+proton_dll="$1/proton/lib/wine/x86_64-windows/icuuc.dll"
+mkdir -p "$FUSION_DIR" "$system32" "$(dirname "$proton_dll")"
+printf 'native-icu' > "$FUSION_DIR/icuuc.dll"
+printf 'native-i18n' > "$FUSION_DIR/third_party_icu_icui18n.dll"
+printf 'wine-stub' > "$proton_dll"
+chmod a-w "$proton_dll"
+ln -s "$proton_dll" "$system32/icuuc.dll"
+install_fusion_icu_dlls
+[[ ! -L "$system32/icuuc.dll" ]]
+cmp "$FUSION_DIR/icuuc.dll" "$system32/icuuc.dll"
+[[ "$(cat "$proton_dll")" == wine-stub ]]
+[[ "$(cat "$system32/icuuc.dll.fusion360-backup")" == wine-stub ]]
+''')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_login_links_follow_default_changes_and_accept_quick_handoff(self):
         bins = self.root / "mock-bin"
         bins.mkdir()
