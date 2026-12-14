@@ -1,6 +1,6 @@
 icoutils
 zenity
-python3-tk
+tk
 cabextract
 wget
 xdg-utils

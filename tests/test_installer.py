@@ -53,6 +53,11 @@ pre_flight() { :; }
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_arch_packages_exist_under_arch_names(self):
+        pkgs = (REPO / "src/install/distro/arch.txt").read_text().split()
+        self.assertIn("tk", pkgs)
+        self.assertNotIn("python3-tk", pkgs)
+
     def test_dependencies_use_askpass_only_when_configured(self):
         for askpass in ("", "/example/askpass"):
             with self.subTest(askpass=askpass):
